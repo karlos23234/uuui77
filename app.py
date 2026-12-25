@@ -87,48 +87,6 @@ def get_recent_txids():
         return []
 
 
-# ===== monitoring =====
-def monitor():
-    while True:
-        try:
-            price = get_price()
-            if not price:
-                time.sleep(10)
-                continue
-
-            txids = get_recent_txids()
-            for txid in txids:
-                if txid in checked_txids:
-                    continue
-
-                payment = check_tx(txid)
-                if not payment:
-                    continue
-
-                amount_dash = payment["amount"]
-                amount_usd = amount_dash * price
-
-                # mark as processed
-                checked_txids.add(txid)
-
-                # send result to all authorized users
-                for user in authorized_users:
-                    if amount_usd >= MIN_USD:
-                        premium_users.add(user)
-                        bot.send_message(
-                            user,
-                            f"🎉 Վճարումը ստացվեց!\n"
-                            f"💰 {amount_dash:.6f} DASH (${amount_usd:.2f})\n"
-                            f"📌 Premium հասանելիությունը ակտիվացված է։"
-                        )
-                    else:
-                        bot.send_message(
-                            user,
-                            f"❗ Վճարումը ստացվեց, բայց բավարար չէ.\n"
-                            f"🔸 {amount_dash:.6f} DASH (${amount_usd:.2f})\n"
-                            f"🔺 Անհրաժեշտ է ≥ $20"
-                        )
-
         except Exception as e:
             print("Monitor error:", e)
 
@@ -143,31 +101,8 @@ threading.Thread(target=monitor, daemon=True).start()
 def start_cmd(msg):
     bot.reply_to(msg, "Բարև 👋 Խնդրում եմ մուտքագրիր PIN կոդը՝ մուտք գործելու համար։")
 
-
-@bot.message_handler(func=lambda m: m.text and m.text.isdigit())
-def pin_handler(msg):
-    if msg.text.strip() == PIN_CODE:
-        authorized_users.add(msg.chat.id)
-        bot.send_message(
-            msg.chat.id,
-            f"✅ PIN ընդունվեց!\n\n"
-            f"💳 Վճարելու հասցե DASH՝\n`{DASH_ADDRESS}`\n\n"
-            f"🔸 Մինիմալ վճարում՝ $20\n"
-            f"🔔 Վճարումը ստացվելուց հետո բոտը ավտոմատ կբացի հասանելիությունը։",
-            parse_mode="Markdown"
-        )
     else:
         bot.reply_to(msg, "❌ Սխալ PIN, փորձիր նորից։")
-
-
-
-@bot.message_handler(commands=['status'])
-def status(msg):
-    if msg.chat.id in premium_users:
-        bot.reply_to(msg, "🌟 Ձեր Premium ակտիվ է։")
-    else:
-        bot.reply_to(msg, "⛔ Premium ակտիվ չէ։ Վճարեք $20։")
-
 
 # ===== webhook =====
 @app.route(f"/{BOT_TOKEN}", methods=['POST'])
