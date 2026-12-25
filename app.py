@@ -23,14 +23,13 @@ DATABASE = os.getenv("DATABASE_PATH", "dash_database.db")
 
 MIN_CONFIRMATIONS = 1
 CHECK_INTERVAL = 30
+HISTORY_LIMIT = 10
 
 INSIGHT_API = "https://insight.dash.org/insight-api"
 PRICE_API = "https://api.coingecko.com/api/v3/simple/price"
 
 if not BOT_TOKEN or not WEBHOOK_URL:
-    raise ValueError(
-        "Սահմանեք BOT_TOKEN և WEBHOOK_URL"
-    )
+    raise ValueError("Սահմանեք BOT_TOKEN և WEBHOOK_URL")
 
 bot = telebot.TeleBot(BOT_TOKEN)
 app = Flask(__name__)
@@ -48,11 +47,7 @@ session = requests.Session()
 # ==================================================
 
 def database():
-
-    return sqlite3.connect(
-        DATABASE,
-        timeout=30
-    )
+    return sqlite3.connect(DATABASE, timeout=30)
 
 
 def init_database():
@@ -93,11 +88,7 @@ def is_authorized(chat_id):
     with database() as con:
 
         result = con.execute(
-            """
-            SELECT authorized
-            FROM users
-            WHERE chat_id=?
-            """,
+            "SELECT authorized FROM users WHERE chat_id=?",
             (chat_id,)
         ).fetchone()
 
@@ -108,15 +99,12 @@ def authorize_user(chat_id):
 
     with database() as con:
 
-        con.execute(
-            """
+        con.execute("""
             INSERT INTO users(chat_id, authorized)
             VALUES (?, 1)
             ON CONFLICT(chat_id)
             DO UPDATE SET authorized=1
-            """,
-            (chat_id,)
-        )
+        """, (chat_id,))
 
 
 # ==================================================
@@ -140,7 +128,6 @@ def api_get(endpoint, params=None):
     except Exception as error:
 
         print("DASH API ERROR:", error)
-
         return None
 
 
@@ -190,14 +177,11 @@ def get_dash_price():
 
         response.raise_for_status()
 
-        return float(
-            response.json()["dash"]["usd"]
-        )
+        return float(response.json()["dash"]["usd"])
 
     except Exception as error:
 
         print("PRICE ERROR:", error)
-
         return None
 
 
@@ -241,17 +225,11 @@ def transaction_info(tx, address):
 
     amount = 0.0
 
-    # Ստացողի գումարը
-
     for output in tx.get("vout", []):
 
-        script = output.get(
-            "scriptPubKey", {}
-        )
+        script = output.get("scriptPubKey", {})
 
-        addresses = script.get(
-            "addresses", []
-        )
+        addresses = script.get("addresses", [])
 
         if isinstance(addresses, str):
             addresses = [addresses]
@@ -269,8 +247,6 @@ def transaction_info(tx, address):
     if amount <= 0:
         return None
 
-    # Ուղարկողի հասցեն
-
     senders = []
 
     for vin in tx.get("vin", []):
@@ -279,9 +255,7 @@ def transaction_info(tx, address):
 
         if not sender:
 
-            sender_addresses = vin.get(
-                "addresses", []
-            )
+            sender_addresses = vin.get("addresses", [])
 
             if sender_addresses:
                 sender = sender_addresses[0]
@@ -294,12 +268,7 @@ def transaction_info(tx, address):
         if senders else "Անհայտ"
     )
 
-    # Ժամանակ
-
-    timestamp = (
-        tx.get("blocktime")
-        or tx.get("time")
-    )
+    timestamp = tx.get("blocktime") or tx.get("time")
 
     if timestamp:
 
@@ -315,23 +284,14 @@ def transaction_info(tx, address):
         )
 
     else:
-
         tx_time = "Անհայտ"
 
     return {
-
         "amount": amount,
-
         "sender": sender_text,
-
-        "confirmations": int(
-            tx.get("confirmations", 0)
-        ),
-
+        "confirmations": int(tx.get("confirmations", 0)),
         "time": tx_time,
-
         "txid": tx.get("txid")
-
     }
 
 
@@ -350,33 +310,13 @@ def register_address(chat_id, address):
 
     with database() as con:
 
-        # Գրանցման պահին արդեն գոյություն ունեցող
-        # գործարքները չենք ուղարկում որպես նոր չեկ։
-
-        for item in transactions:
-
-            txid = item.get("txid")
-
-            if not txid:
-                continue
-
-            con.execute(
-                """
-                INSERT OR IGNORE INTO receipts
-                (address, txid, status)
-                VALUES (?, ?, 'sent')
-                """,
-                (address, txid)
-            )
-
-        con.execute(
-            """
+        cursor = con.execute("""
             INSERT OR IGNORE INTO addresses
             (chat_id, address)
             VALUES (?, ?)
-            """,
-            (chat_id, address)
-        )
+        """, (chat_id, address))
+
+        return cursor.rowcount == 1
 
 
 # ==================================================
@@ -387,12 +327,10 @@ def get_addresses():
 
     with database() as con:
 
-        return con.execute(
-            """
+        return con.execute("""
             SELECT chat_id, address
             FROM addresses
-            """
-        ).fetchall()
+        """).fetchall()
 
 
 # ==================================================
@@ -403,14 +341,11 @@ def create_receipt(address, txid):
 
     with database() as con:
 
-        cursor = con.execute(
-            """
+        cursor = con.execute("""
             INSERT OR IGNORE INTO receipts
             (address, txid, status)
             VALUES (?, ?, 'pending')
-            """,
-            (address, txid)
-        )
+        """, (address, txid))
 
         if cursor.rowcount == 0:
             return None
@@ -422,26 +357,18 @@ def mark_receipt_sent(receipt_id):
 
     with database() as con:
 
-        con.execute(
-            """
+        con.execute("""
             UPDATE receipts
             SET status='sent'
             WHERE id=?
-            """,
-            (receipt_id,)
-        )
+        """, (receipt_id,))
 
 
 # ==================================================
 # 11. ԳԵՂԵՑԻԿ ՀԱՅԵՐԵՆ ՉԵԿ
 # ==================================================
 
-def send_receipt(
-    chat_id,
-    address,
-    info,
-    receipt_id
-):
+def send_receipt(chat_id, address, info, receipt_id):
 
     price = get_dash_price()
 
@@ -451,7 +378,6 @@ def send_receipt(
         usd_text = f"${usd:.2f}"
 
     else:
-
         usd_text = "Հասանելի չէ"
 
     message = (
@@ -497,7 +423,6 @@ def send_receipt(
         "✅ <b>ՓՈԽԱՆՑՈՒՄԸ ՀԱՍՏԱՏՎԱԾ Է</b>\n\n"
 
         "💎 <b>DASH DEPOSIT SYSTEM</b>"
-
     )
 
     bot.send_message(
@@ -508,42 +433,138 @@ def send_receipt(
 
 
 # ==================================================
-# 12. ՉՈՒՂԱՐԿՎԱԾ ՉԵԿԵՐԻ ԿՐԿՆՈՒՄ
+# 12. ՎԵՐՋԻՆ 10 ՀԻՆ ՉԵԿԵՐ
+# ==================================================
+
+def send_last_10_receipts(chat_id, address):
+
+    transactions = get_transactions(address)
+
+    if transactions is None:
+
+        bot.send_message(
+            chat_id,
+            "⚠️ Չհաջողվեց ստանալ փոխանցումների պատմությունը։"
+        )
+
+        return
+
+    if not transactions:
+
+        bot.send_message(
+            chat_id,
+            "📭 Այս հասցեում հին փոխանցումներ չեն գտնվել։"
+        )
+
+        return
+
+    # Վերջին 10 գործարքները
+    last_10 = transactions[:HISTORY_LIMIT]
+
+    # Հինից նոր հերթականությամբ
+    last_10 = list(reversed(last_10))
+
+    bot.send_message(
+        chat_id,
+        "📚 <b>ՎԵՐՋԻՆ 10 ՓՈԽԱՆՑՈՒՄՆԵՐԻ ՊԱՏՄՈՒԹՅՈՒՆ</b>\n\n"
+        "⏳ Պատրաստում ենք Ձեր չեկերը...",
+        parse_mode="HTML"
+    )
+
+    sent_count = 0
+
+    for item in last_10:
+
+        txid = item.get("txid")
+
+        if not txid:
+            continue
+
+        try:
+
+            tx = get_transaction(txid)
+
+            if not tx:
+                continue
+
+            info = transaction_info(tx, address)
+
+            if not info:
+                continue
+
+            if info["confirmations"] < MIN_CONFIRMATIONS:
+                continue
+
+            receipt_id = create_receipt(
+                address,
+                txid
+            )
+
+            if receipt_id is None:
+                continue
+
+            try:
+
+                send_receipt(
+                    chat_id,
+                    address,
+                    info,
+                    receipt_id
+                )
+
+                mark_receipt_sent(receipt_id)
+
+                sent_count += 1
+
+                time.sleep(0.5)
+
+            except Exception as error:
+
+                print("HISTORY SEND ERROR:", error)
+
+        except Exception as error:
+
+            print("HISTORY TRANSACTION ERROR:", error)
+
+    bot.send_message(
+        chat_id,
+        "━━━━━━━━━━━━━━━━━━\n"
+        "✅ <b>ՊԱՏՄՈՒԹՅԱՆ ՈՒՂԱՐԿՈՒՄՆ ԱՎԱՐՏՎԵՑ</b>\n\n"
+        f"📬 Հաջողությամբ ուղարկված չեկեր՝ <b>{sent_count}</b>\n\n"
+        "💎 DASH DEPOSIT SYSTEM",
+        parse_mode="HTML"
+    )
+
+
+# ==================================================
+# 13. ՉՈՒՂԱՐԿՎԱԾ ՉԵԿԵՐԻ ԿՐԿՆՈՒՄ
 # ==================================================
 
 def retry_pending_receipts():
 
     with database() as con:
 
-        pending = con.execute(
-            """
+        pending = con.execute("""
             SELECT id, address
             FROM receipts
             WHERE status='pending'
-            """
-        ).fetchall()
+        """).fetchall()
 
     for receipt_id, address in pending:
 
         with database() as con:
 
-            owner = con.execute(
-                """
+            owner = con.execute("""
                 SELECT chat_id
                 FROM addresses
                 WHERE address=?
-                """,
-                (address,)
-            ).fetchone()
+            """, (address,)).fetchone()
 
-            receipt = con.execute(
-                """
+            receipt = con.execute("""
                 SELECT txid
                 FROM receipts
                 WHERE id=?
-                """,
-                (receipt_id,)
-            ).fetchone()
+            """, (receipt_id,)).fetchone()
 
         if not owner or not receipt:
             continue
@@ -577,14 +598,11 @@ def retry_pending_receipts():
 
         except Exception as error:
 
-            print(
-                "ՉԵԿԻ ԿՐԿՆԱԿԻ ՈՒՂԱՐԿՄԱՆ ՍԽԱԼ:",
-                error
-            )
+            print("PENDING RECEIPT ERROR:", error)
 
 
 # ==================================================
-# 13. ԱՎՏՈՄԱՏ ՀԵՏԵՎՈՒՄ
+# 14. ԱՎՏՈՄԱՏ ՀԵՏԵՎՈՒՄ
 # ==================================================
 
 def monitor():
@@ -620,25 +638,18 @@ def monitor():
                     if confirmations < MIN_CONFIRMATIONS:
                         continue
 
-                    # Ստուգում ենք ամբողջ գործարքը
-
                     tx = get_transaction(txid)
 
                     if not tx:
                         continue
 
-                    info = transaction_info(
-                        tx,
-                        address
-                    )
+                    info = transaction_info(tx, address)
 
                     if not info:
                         continue
 
                     if info["confirmations"] < MIN_CONFIRMATIONS:
                         continue
-
-                    # Ստեղծում ենք միայն մեկ չեկ
 
                     receipt_id = create_receipt(
                         address,
@@ -665,10 +676,7 @@ def monitor():
 
                     except Exception as error:
 
-                        print(
-                            "TELEGRAM SEND ERROR:",
-                            error
-                        )
+                        print("TELEGRAM SEND ERROR:", error)
 
         except Exception as error:
 
@@ -678,7 +686,7 @@ def monitor():
 
 
 # ==================================================
-# 14. TELEGRAM /START
+# 15. TELEGRAM /START
 # ==================================================
 
 @bot.message_handler(commands=["start"])
@@ -689,7 +697,6 @@ def start_cmd(message):
     pending_pin.add(user_id)
 
     bot.send_message(
-
         message.chat.id,
 
         "💎 <b>ԲԱՐԻ ԳԱԼՈՒՍՏ DASH ՀԱՄԱԿԱՐԳ</b>\n\n"
@@ -708,7 +715,7 @@ def start_cmd(message):
 
 
 # ==================================================
-# 15. TELEGRAM /STOP
+# 16. TELEGRAM /STOP
 # ==================================================
 
 @bot.message_handler(commands=["stop"])
@@ -720,25 +727,18 @@ def stop_cmd(message):
 
     with database() as con:
 
-        con.execute(
-            """
+        con.execute("""
             DELETE FROM addresses
             WHERE chat_id=?
-            """,
-            (user_id,)
-        )
+        """, (user_id,))
 
-        con.execute(
-            """
+        con.execute("""
             UPDATE users
             SET authorized=0
             WHERE chat_id=?
-            """,
-            (user_id,)
-        )
+        """, (user_id,))
 
     bot.send_message(
-
         user_id,
 
         "⛔ <b>ՀԵՏԵՎՈՒՄԸ ԴԱԴԱՐԵՑՎԱԾ Է</b>\n\n"
@@ -752,7 +752,7 @@ def stop_cmd(message):
 
 
 # ==================================================
-# 16. ԲՈԼՈՐ ՏԵՔՍՏԱՅԻՆ ՀԱՂՈՐԴԱԳՐՈՒԹՅՈՒՆՆԵՐ
+# 17. TELEGRAM ՏԵՔՍՏԱՅԻՆ ՀԱՂՈՐԴԱԳՐՈՒԹՅՈՒՆՆԵՐ
 # ==================================================
 
 @bot.message_handler(
@@ -762,7 +762,6 @@ def stop_cmd(message):
 def handle_text(message):
 
     user_id = message.from_user.id
-
     text = message.text.strip()
 
     # PIN-ի ստուգում
@@ -776,7 +775,6 @@ def handle_text(message):
             authorize_user(user_id)
 
             bot.send_message(
-
                 message.chat.id,
 
                 "✅ <b>PIN ԿՈԴԸ ՃԻՇՏ Է</b>\n\n"
@@ -791,7 +789,6 @@ def handle_text(message):
         else:
 
             bot.send_message(
-
                 message.chat.id,
 
                 "❌ <b>ՍԽԱԼ PIN ԿՈԴ</b>\n\n"
@@ -803,16 +800,13 @@ def handle_text(message):
 
         return
 
-    # Օգտատիրոջ թույլտվություն
+    # Թույլտվության ստուգում
 
     if not is_authorized(user_id):
 
         bot.send_message(
-
             message.chat.id,
-
             "🔐 Մուտք գործելու համար սեղմեք /start։"
-
         )
 
         return
@@ -824,7 +818,6 @@ def handle_text(message):
     if not valid_address(address):
 
         bot.send_message(
-
             message.chat.id,
 
             "❌ <b>ՀԱՍՑԵՆ ՍԽԱԼ Է</b>\n\n"
@@ -837,36 +830,30 @@ def handle_text(message):
         return
 
     bot.send_message(
-
         message.chat.id,
-
         "⏳ Ստուգում ենք Ձեր DASH հասցեն..."
-
     )
 
     if not verify_address(address):
 
         bot.send_message(
-
             message.chat.id,
 
             "❌ Հասցեն չի հաստատվել։\n\n"
 
             "Փորձեք կրկին կամ ստուգեք հասցեի ճիշտ լինելը։"
-
         )
 
         return
 
     try:
 
-        register_address(
+        is_new_address = register_address(
             user_id,
             address
         )
 
         bot.send_message(
-
             message.chat.id,
 
             "💎 <b>ՀԱՍՑԵՆ ՀԱՋՈՂՈՒԹՅԱՄԲ ԸՆԴՈՒՆՎԵԼ Է</b>\n\n"
@@ -881,30 +868,40 @@ def handle_text(message):
 
             "🟢 <b>ՀԵՏԵՎՈՒՄԸ ՄԻԱՑՎԱԾ Է</b>\n\n"
 
-            "Նոր հաստատված փոխանցումների դեպքում "
-            "կստանաք գեղեցիկ էլեկտրոնային չեկ։\n\n"
+            "📚 Ստուգում ենք վերջին 10 հին փոխանցումները։\n\n"
 
-            "📬 <b>DASH DEPOSIT SYSTEM</b>",
+            "📬 Նոր հաստատված փոխանցումների դեպքում "
+            "կստանաք էլեկտրոնային չեկ։\n\n"
+
+            "💎 <b>DASH DEPOSIT SYSTEM</b>",
 
             parse_mode="HTML"
         )
+
+        # Հին չեկերը ուղարկում ենք միայն
+        # նոր հասցեի առաջին գրանցման ժամանակ։
+
+        if is_new_address:
+
+            send_last_10_receipts(
+                user_id,
+                address
+            )
 
     except Exception as error:
 
         print("ADDRESS REGISTRATION ERROR:", error)
 
         bot.send_message(
-
             message.chat.id,
 
             "⚠️ Հասցեի գրանցման ժամանակ սխալ առաջացավ։\n"
             "Խնդրում ենք փորձել ավելի ուշ։"
-
         )
 
 
 # ==================================================
-# 17. WEBHOOK
+# 18. WEBHOOK
 # ==================================================
 
 @app.route(
@@ -937,17 +934,19 @@ def home():
 
 
 # ==================================================
-# 18. ԱՇԽԱՏԱՆՔԻ ՄԵԿՆԱՐԿ
+# 19. ԱՇԽԱՏԱՆՔԻ ՄԵԿՆԱՐԿ
 # ==================================================
 
 def start_background_monitor():
 
     global monitor_started
 
-    if monitor_started:
-        return
+    with monitor_lock:
 
-    monitor_started = True
+        if monitor_started:
+            return
+
+        monitor_started = True
 
     threading.Thread(
         target=monitor,
@@ -974,8 +973,6 @@ def setup_webhook():
 
         print("WEBHOOK ERROR:", error)
 
-
-# Gunicorn-ի դեպքում նույնպես գործարկվում է
 
 start_background_monitor()
 setup_webhook()
