@@ -1,1 +1,8 @@
-pyTelegramBotAPI==4.29.1
+Flask==3.0.0
+Flask-SQLAlchemy==3.1.1
+Flask-Login==0.6.3
+requests==2.31.0
+python-dotenv==1.0.0
+gunicorn==21.2.0
+Pillow==10.1.0
+python-telegram-bot==20.7
