@@ -9,7 +9,7 @@ import telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 # =========================
-# ԿԱՐԳԱՎՈՐՈՒՄՆԵՐ
+# CONFIGURATION
 # =========================
 
 TOKEN = os.getenv("BOT_TOKEN")
@@ -23,7 +23,7 @@ bot = telebot.TeleBot(TOKEN)
 logging.basicConfig(level=logging.INFO)
 
 # =========================
-# ԱՊՐԱՆՔՆԵՐ
+# PRODUCTS
 # =========================
 
 PRODUCTS = {
@@ -140,7 +140,10 @@ def select_product(call):
     key = call.data.replace("product_", "")
 
     if key not in PRODUCTS:
-        bot.answer_callback_query(call.id, "Ապրանքը գտնված չէ։")
+        bot.answer_callback_query(
+            call.id,
+            "Ապրանքը գտնված չէ։"
+        )
         return
 
     user_data[call.from_user.id] = {
@@ -208,7 +211,10 @@ def select_city(call):
     ]
 
     if city not in allowed_cities:
-        bot.answer_callback_query(call.id, "Քաղաքը գտնված չէ։")
+        bot.answer_callback_query(
+            call.id,
+            "Քաղաքը գտնված չէ։"
+        )
         return
 
     data = user_data[user_id]
@@ -216,6 +222,8 @@ def select_city(call):
     product = PRODUCTS[key]
 
     username = call.from_user.username or "Չկա"
+
+    # SAVE ORDER
 
     with sqlite3.connect(DB_PATH) as db:
         cursor = db.execute("""
@@ -259,7 +267,9 @@ def select_city(call):
                 f"📌 Կարգավիճակ՝ Նոր պատվեր"
             )
         except Exception:
-            logging.exception("Ադմինին հաղորդագրություն ուղարկելու սխալ")
+            logging.exception(
+                "Ադմինին հաղորդագրություն ուղարկելու սխալ"
+            )
 
     user_data.pop(user_id, None)
 
@@ -274,8 +284,12 @@ def select_city(call):
 
 @bot.message_handler(commands=["orders"])
 def admin_orders(message):
+
     if message.from_user.id != ADMIN_ID:
-        bot.reply_to(message, "⛔ Դուք չունեք թույլտվություն։")
+        bot.reply_to(
+            message,
+            "⛔ Դուք չունեք թույլտվություն։"
+        )
         return
 
     with sqlite3.connect(DB_PATH) as db:
@@ -287,7 +301,10 @@ def admin_orders(message):
         """).fetchall()
 
     if not rows:
-        bot.reply_to(message, "Պատվերներ դեռ չկան։")
+        bot.reply_to(
+            message,
+            "Պատվերներ դեռ չկան։"
+        )
         return
 
     result = "📋 ՎԵՐՋԻՆ 10 ՊԱՏՎԵՐՆԵՐԸ\n\n"
@@ -301,7 +318,10 @@ def admin_orders(message):
             f"📌 {order[4]}\n\n"
         )
 
-    bot.send_message(message.chat.id, result)
+    bot.send_message(
+        message.chat.id,
+        result
+    )
 
 # =========================
 # HEALTH CHECK FOR RENDER
@@ -329,7 +349,7 @@ def run_server():
     server.serve_forever()
 
 # =========================
-# RUN
+# RUN BOT
 # =========================
 
 if __name__ == "__main__":
@@ -339,11 +359,10 @@ if __name__ == "__main__":
         daemon=True
     ).start()
 
-    logging.info("Bot started")
+    logging.info("Bot started successfully")
 
     bot.infinity_polling(
         skip_pending=True,
         timeout=30,
         long_polling_timeout=30
     )
-
