@@ -326,6 +326,16 @@ def receive_attachment(message):
 if __name__ == "__main__":
     if TOKEN == "PASTE_BOT_TOKEN" or ADMIN_ID == 0:
         raise SystemExit("Սահմանեք BOT_TOKEN և ADMIN_ID Environment Variables-ը։")
+
     init_db()
+
+    # Հեռացնում ենք Telegram Webhook-ը
+    bot.remove_webhook()
+
     logging.info("BOT STARTED")
-    bot.infinity_polling(skip_pending=True, timeout=30, long_polling_timeout=30)
+
+    bot.infinity_polling(
+        skip_pending=True,
+        timeout=30,
+        long_polling_timeout=30
+    )
