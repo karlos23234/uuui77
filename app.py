@@ -23,12 +23,14 @@ ADMIN_IDS = {int(x) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().
 DASH_ADDRESS = os.getenv("DASH_ADDRESS", "XdUiuujqEJQ6UkaPTvkkd53mcmVA7FdzAc")
 DB_PATH = os.getenv("DB_PATH", "shop.db")
 RATE_TTL = 300
+COINGECKO_URL = "https://api.coingecko.com/api/v3/simple/price?ids=dash&vs_currencies=usd"
 
 STATUS = {"new": "🕒 Նոր", "done": "✅ Ավարտված", "cancelled": "❌ Չեղարկված"}
 
 logging.basicConfig(level=logging.INFO)
 router = Router()
 
+os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
 db = sqlite3.connect(DB_PATH, check_same_thread=False)
 db.row_factory = sqlite3.Row
 db.executescript("""
@@ -100,10 +102,9 @@ async def get_dash_usd():
     """DASH-ի գինը USD-ով (CoinGecko), 5 րոպե քեշավորված։"""
     if _rate["value"] and time.time() - _rate["ts"] < RATE_TTL:
         return _rate["value"]
-    url = "https://api.coingecko.com/api/v3/simple/price?ids=dash&vs_currencies=usd"
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as s:
-            async with s.get(url) as r:
+            async with s.get(COINGECKO_URL) as r:
                 data = await r.json()
                 rate = float(data["dash"]["usd"])
                 _rate.update(value=rate, ts=time.time())
@@ -222,7 +223,8 @@ async def product_view(cb: CallbackQuery):
     p = fetch_one("SELECT * FROM products WHERE id=?", (int(cb.data.split(":")[1]),))
     if not p:
         return await cb.answer("Չգտնվեց", show_alert=True)
-    text = f"📦 <b>{html.escape(p['name'])}</b>\n{await fmt_price(p['price_cents'])}"
+    price_line = await fmt_price(p["price_cents"])
+    text = f"📦 <b>{html.escape(p['name'])}</b>\n{price_line}"
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🛒 Գնել", callback_data=f"buy:{p['id']}")]
     ])
@@ -353,8 +355,7 @@ async def save_city(m: Message, state: FSMContext):
 @router.callback_query(F.data == "adm:prod", F.from_user.id.in_(ADMIN_IDS))
 async def adm_prod(cb: CallbackQuery, state: FSMContext):
     if not fetch("SELECT 1 FROM cities LIMIT 1"):
-        await cb.answer("Նախ ավելացրեք քաղաք", show_alert=True)
-        return
+        return await cb.answer("Նախ ավելացրեք քաղաք", show_alert=True)
     await state.set_state(AdminStates.prod_city)
     await cb.message.answer("Ընտրեք քաղաքը ապրանքի համար՝", reply_markup=cities_kb("pc"))
     await cb.answer()
@@ -384,8 +385,10 @@ async def prod_price(m: Message, state: FSMContext):
     except ValueError:
         return await m.answer("Անվավեր գին, փորձեք կրկին։")
     data = await state.get_data()
-    run("INSERT INTO products (city_id, name, price_cents) VALUES (?,?,?)",
-        (data["city_id"], data["name"], cents))
+    run(
+        "INSERT INTO products (city_id, name, price_cents) VALUES (?,?,?)",
+        (data["city_id"], data["name"], cents),
+    )
     await state.clear()
     await m.answer(f"✅ Ապրանքը ավելացվեց՝ {html.escape(data['name'])} — {fmt_usd(cents)}")
 
