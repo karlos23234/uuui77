@@ -3,461 +3,281 @@ import os
 import sqlite3
 import logging
 import threading
-from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-import requests
 import telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 
-# ================= CONFIG =================
+# =========================
+# ԿԱՐԳԱՎՈՐՈՒՄՆԵՐ
+# =========================
 
-TOKEN = os.getenv("BOT_TOKEN", "")
+TOKEN = os.getenv("BOT_TOKEN")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 DB_PATH = os.getenv("DB_PATH", "shop.db")
-PORT = int(os.getenv("PORT", "10000"))
-
-PRICE_API = "https://api.coingecko.com/api/v3/simple/price"
-BINANCE_API = "https://api.binance.com/api/v3/ticker/price"
 
 if not TOKEN:
-    raise RuntimeError("BOT_TOKEN-ը սահմանված չէ")
+    raise ValueError("BOT_TOKEN-ը սահմանված չէ")
 
-bot = telebot.TeleBot(TOKEN, parse_mode="HTML")
-
-PRODUCTS = {
-    "tea_05": {"name": "Թեյ 0.5 գ ☘️", "price": 27},
-    "tea_01": {"name": "Թեյ 0.1 գ ☘️", "price": 27},
-}
-
-CITIES = [
-    "Մալաթիա", "Կոմիտաս", "Կենտրոն",
-    "Զեյթուն", "Մասիվ", "Աջափնյակ", "Էրեբունի"
-]
-
+bot = telebot.TeleBot(TOKEN)
 logging.basicConfig(level=logging.INFO)
 
+# =========================
+# ԱՊՐԱՆՔՆԵՐ
+# =========================
 
-# ================= DATABASE =================
+PRODUCTS = {
+    },
+    "tea250": {
+        "name": "lemon haze 🍋",
+        "price": 18.00
+    },
+    "tea500": {
+        "name": "lemon haze 🍋",
+        "price": 28.00
+    }
+}
 
-def connect():
-    con = sqlite3.connect(DB_PATH, timeout=30)
-    con.row_factory = sqlite3.Row
-    return con
+CITIES = {
+    "ԵՐԵՎԱՆ": [
+        "Շենգավիթ",
+        "Կենտրոն",
+        "Քվարտալ",
+        "Մալաթիա",
+        "Մասիվ",
+        "Զեյթուն"
+    ],
+    "ՄԱՐԶԵՐ": [
+        "Էջմիածին",
+        "Աբովյան",
+        "Մասիս"
+    ]
+}
 
+user_data = {}
+
+# =========================
+# DATABASE
+# =========================
 
 def init_db():
-    with connect() as con:
-        con.execute("""
-        CREATE TABLE IF NOT EXISTS users(
-            user_id INTEGER PRIMARY KEY,
-            username TEXT,
-            city TEXT DEFAULT '',
-            balance REAL DEFAULT 0
-        )
-        """)
-
-        con.execute("""
-        CREATE TABLE IF NOT EXISTS topups(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER,
-            amount REAL,
-            dash_amount REAL,
-            dash_price REAL,
-            status TEXT DEFAULT 'pending',
-            created_at TEXT
-        )
-        """)
-
-        con.execute("""
-        CREATE TABLE IF NOT EXISTS orders(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER,
-            product TEXT,
-            price REAL,
-            created_at TEXT
-        )
-        """)
-
-
-def register_user(user):
-    with connect() as con:
-        con.execute("""
-        INSERT INTO users(user_id, username)
-        VALUES(?,?)
-        ON CONFLICT(user_id)
-        DO UPDATE SET username=excluded.username
-        """, (user.id, user.username or ""))
-
-
-# ================= DASH PRICE =================
-
-def get_dash_price():
-    try:
-        r = requests.get(
-            PRICE_API,
-            params={"ids": "dash", "vs_currencies": "usd"},
-            timeout=10
-        )
-        r.raise_for_status()
-        price = float(r.json()["dash"]["usd"])
-
-        if price > 0:
-            return price
-    except Exception as e:
-        logging.warning("CoinGecko error: %s", e)
-
-    try:
-        r = requests.get(
-            BINANCE_API,
-            params={"symbol": "DASHUSDT"},
-            timeout=10
-        )
-        r.raise_for_status()
-        price = float(r.json()["price"])
-
-        if price > 0:
-            return price
-    except Exception as e:
-        logging.warning("Binance error: %s", e)
-
-    return None
-
-
-def usd_to_dash(amount):
-    price = get_dash_price()
-
-    if price is None:
-        return None, None
-
-    return round(amount / price, 8), price
-
-
-# ================= KEYBOARDS =================
-
-def main_keyboard():
-    kb = InlineKeyboardMarkup(row_width=2)
-
-    kb.add(
-        InlineKeyboardButton("🛍 Ապրանքներ", callback_data="products"),
-        InlineKeyboardButton("💰 Բալանս", callback_data="balance")
-    )
-
-    kb.add(
-        InlineKeyboardButton("➕ Համալրել", callback_data="topup"),
-        InlineKeyboardButton("🏙 Քաղաք", callback_data="city")
-    )
-
-    kb.add(
-        InlineKeyboardButton("📞 Օպերատոր", callback_data="operator")
-    )
-
-    return kb
-
-
-def products_keyboard():
-    kb = InlineKeyboardMarkup(row_width=1)
-
-    for key, p in PRODUCTS.items():
-        kb.add(
-            InlineKeyboardButton(
-                f"{p['name']} — ${p['price']}",
-                callback_data=f"buy:{key}"
+    with sqlite3.connect(DB_PATH) as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER,
+                username TEXT,
+                product TEXT,
+                price REAL,
+                city TEXT,
+                status TEXT DEFAULT 'Նոր պատվեր',
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )
-        )
+        """)
 
-    kb.add(
-        InlineKeyboardButton("⬅️ Հետ", callback_data="home")
-    )
+init_db()
 
-    return kb
-
-
-def topup_keyboard():
-    kb = InlineKeyboardMarkup(row_width=3)
-
-    for amount in [5, 10, 18, 25, 50]:
-        kb.add(
-            InlineKeyboardButton(
-                f"${amount}",
-                callback_data=f"topup:{amount}"
-            )
-        )
-
-    kb.add(
-        InlineKeyboardButton("⬅️ Հետ", callback_data="home")
-    )
-
-    return kb
-
-
-# ================= START =================
+# =========================
+# START
+# =========================
 
 @bot.message_handler(commands=["start"])
 def start(message):
-    register_user(message.from_user)
+    user_id = message.from_user.id
+    user_data.pop(user_id, None)
 
-    bot.send_message(
-        message.chat.id,
-        "Բարի գալուստ ☘️\n\nԸնտրեք անհրաժեշտ բաժինը։",
-        reply_markup=main_keyboard()
+    keyboard = InlineKeyboardMarkup()
+    keyboard.add(
+        InlineKeyboardButton(
+            "🛍 Ընտրել ապրանքը",
+            callback_data="products"
+        )
     )
 
+    bot.send_message(
+        user_id,
+        "Բարի գալուստ ☘️\n\n"
+        "Ընտրեք անհրաժեշտ բաժինը։",
+        reply_markup=keyboard
+    )
 
-# ================= CALLBACKS =================
+# =========================
+# PRODUCTS
+# =========================
 
-@bot.callback_query_handler(func=lambda c: True)
-def callbacks(call):
-    register_user(call.from_user)
+@bot.callback_query_handler(func=lambda c: c.data == "products")
+def products_menu(call):
+    keyboard = InlineKeyboardMarkup(row_width=1)
 
-    data = call.data
-    uid = call.from_user.id
-    chat = call.message.chat.id
+    for key, product in PRODUCTS.items():
+        keyboard.add(
+            InlineKeyboardButton(
+                f"{product['name']} — ${product['price']:.2f}",
+                callback_data=f"product_{key}"
+            )
+        )
+
+    bot.edit_message_text(
+        "🛍 Ընտրեք ապրանքը։",
+        call.message.chat.id,
+        call.message.message_id,
+        reply_markup=keyboard
+    )
 
     bot.answer_callback_query(call.id)
 
-    if data == "home":
-        bot.send_message(
-            chat,
-            "Գլխավոր մենյու",
-            reply_markup=main_keyboard()
-        )
+# =========================
+# PRODUCT SELECTION
+# =========================
+
+@bot.callback_query_handler(
+    func=lambda c: c.data.startswith("product_")
+)
+def select_product(call):
+    key = call.data.replace("product_", "")
+
+    if key not in PRODUCTS:
+        bot.answer_callback_query(call.id, "Ապրանքը գտնված չէ։")
         return
 
-    if data == "products":
-        bot.send_message(
-            chat,
-            "🛍 Ընտրեք ապրանքը։",
-            reply_markup=products_keyboard()
-        )
-        return
+    user_data[call.from_user.id] = {
+        "product": key
+    }
 
-    if data == "balance":
-        with connect() as con:
-            row = con.execute(
-                "SELECT balance FROM users WHERE user_id=?",
-                (uid,)
-            ).fetchone()
+    keyboard = InlineKeyboardMarkup(row_width=2)
 
-        balance = row["balance"] if row else 0
-
-        bot.send_message(
-            chat,
-            f"💰 Ձեր բալանսը՝ ${balance:.2f}",
-            reply_markup=main_keyboard()
-        )
-        return
-
-    if data == "topup":
-        bot.send_message(
-            chat,
-            "💵 Ընտրեք համալրման գումարը։",
-            reply_markup=topup_keyboard()
-        )
-        return
-
-    if data.startswith("topup:"):
-        amount = float(data.split(":")[1])
-
-        dash, price = usd_to_dash(amount)
-
-        if dash is None:
-            bot.send_message(
-                chat,
-                "⚠️ Փոխարժեքը հասանելի չէ։ Փորձեք ավելի ուշ։"
+    for group, cities in CITIES.items():
+        keyboard.add(
+            InlineKeyboardButton(
+                f"🔔 {group}",
+                callback_data="ignore"
             )
-            return
-
-        with connect() as con:
-            cur = con.execute("""
-                INSERT INTO topups(
-                    user_id, amount, dash_amount,
-                    dash_price, created_at
-                )
-                VALUES(?,?,?,?,?)
-            """, (
-                uid,
-                amount,
-                dash,
-                price,
-                datetime.now(timezone.utc).isoformat()
-            ))
-
-            request_id = cur.lastrowid
-
-        bot.send_message(
-            chat,
-            f"📩 <b>Համալրման դիմում #{request_id}</b>\n\n"
-            f"💳 Եղանակ՝ DASH\n"
-            f"💰 Բալանսի համալրում՝ ${amount:.2f}\n"
-            f"💱 Փոխարժեք՝ ${price:.2f}\n"
-            f"💵 Հաշվարկված համարժեք՝ {dash:.8f} DASH\n\n"
-            "⏳ Ձեր դիմումը գրանցվել է։\n"
-            "Վճարման մանրամասների համար կապվեք օպերատորի հետ։\n"
-            "Գումարը բալանսին կավելացվի ադմինի հաստատումից հետո։"
         )
 
-        if ADMIN_ID:
-            bot.send_message(
-                ADMIN_ID,
-                f"🆕 Նոր դիմում #{request_id}\n"
-                f"Օգտատեր՝ {uid}\n"
-                f"Գումար՝ ${amount:.2f}\n"
-                f"DASH՝ {dash:.8f}\n"
-                f"Հաստատելու հրամանը՝ "
-                f"/approve_topup_{request_id}"
-            )
-
-        return
-
-    if data.startswith("buy:"):
-        key = data.split(":")[1]
-        product = PRODUCTS.get(key)
-
-        if not product:
-            return
-
-        with connect() as con:
-            cur = con.execute("""
-                INSERT INTO orders(user_id, product, price, created_at)
-                VALUES(?,?,?,?)
-            """, (
-                uid,
-                product["name"],
-                product["price"],
-                datetime.now(timezone.utc).isoformat()
-            ))
-
-            order_id = cur.lastrowid
-
-        bot.send_message(
-            chat,
-            f"🧾 Պատվեր #{order_id}\n\n"
-            f"🛍 {product['name']}\n"
-            f"💵 Գին՝ ${product['price']:.2f}\n\n"
-            "Պատվերը գրանցված է։"
-        )
-
-        if ADMIN_ID:
-            bot.send_message(
-                ADMIN_ID,
-                f"🛒 Նոր պատվեր #{order_id}\n"
-                f"Օգտատեր՝ {uid}\n"
-                f"Ապրանք՝ {product['name']}"
-            )
-
-        return
-
-    if data == "city":
-        kb = InlineKeyboardMarkup(row_width=2)
-
-        for city in CITIES:
-            kb.add(
+        for city in cities:
+            keyboard.add(
                 InlineKeyboardButton(
-                    city,
-                    callback_data=f"city:{city}"
+                    f"🟢 {city}",
+                    callback_data=f"city_{city}"
                 )
             )
 
-        bot.send_message(chat, "🏙 Ընտրեք քաղաքը։", reply_markup=kb)
-        return
-
-    if data.startswith("city:"):
-        city = data.split(":", 1)[1]
-
-        if city not in CITIES:
-            return
-
-        with connect() as con:
-            con.execute(
-                "UPDATE users SET city=? WHERE user_id=?",
-                (city, uid)
-            )
-
-        bot.send_message(chat, f"✅ Քաղաքը պահպանվեց՝ {city}")
-        return
-
-    if data == "operator":
-        bot.send_message(
-            chat,
-            "📞 Օպերատոր՝ @YOUR_OPERATOR_USERNAME"
-        )
-
-
-# ================= ADMIN =================
-
-@bot.message_handler(regexp=r"^/approve_topup_\d+$")
-def approve_topup(message):
-    if not ADMIN_ID or message.from_user.id != ADMIN_ID:
-        bot.reply_to(message, "Թույլտվություն չկա։")
-        return
-
-    request_id = int(message.text.rsplit("_", 1)[1])
-
-    with connect() as con:
-        row = con.execute(
-            "SELECT * FROM topups WHERE id=?",
-            (request_id,)
-        ).fetchone()
-
-        if not row:
-            bot.reply_to(message, "Դիմումը չի գտնվել։")
-            return
-
-        if row["status"] != "pending":
-            bot.reply_to(message, "Դիմումն արդեն մշակված է։")
-            return
-
-        con.execute(
-            "UPDATE users SET balance=balance+? WHERE user_id=?",
-            (row["amount"], row["user_id"])
-        )
-
-        con.execute(
-            "UPDATE topups SET status='approved' WHERE id=?",
-            (request_id,)
-        )
-
-    bot.reply_to(message, "✅ Համալրումը հաստատվեց։")
-
-    bot.send_message(
-        row["user_id"],
-        f"✅ Համալրման դիմում #{request_id} հաստատվել է։\n"
-        f"💰 Բալանսին ավելացվել է ${row['amount']:.2f}։"
+    bot.edit_message_text(
+        "🏙 Ընտրեք ձեր քաղաքը։",
+        call.message.chat.id,
+        call.message.message_id,
+        reply_markup=keyboard
     )
 
+    bot.answer_callback_query(call.id)
 
-@bot.message_handler(commands=["pending"])
-def pending(message):
-    if not ADMIN_ID or message.from_user.id != ADMIN_ID:
+# =========================
+# CITY SELECTION
+# =========================
+
+@bot.callback_query_handler(
+    func=lambda c: c.data.startswith("city_")
+)
+def select_city(call):
+    user_id = call.from_user.id
+
+    if user_id not in user_data:
+        bot.answer_callback_query(
+            call.id,
+            "Սկսեք նորից /start հրամանով։"
+        )
         return
 
-    with connect() as con:
-        rows = con.execute("""
-            SELECT id, user_id, amount
-            FROM topups
-            WHERE status='pending'
+    city = call.data.replace("city_", "")
+    data = user_data[user_id]
+
+    key = data["product"]
+    product = PRODUCTS[key]
+
+    username = call.from_user.username or "Չկա"
+
+    with sqlite3.connect(DB_PATH) as db:
+        cursor = db.execute("""
+            INSERT INTO orders
+            (user_id, username, product, price, city)
+            VALUES (?, ?, ?, ?, ?)
+        """, (
+            user_id,
+            username,
+            product["name"],
+            product["price"],
+            city
+        ))
+
+        order_id = cursor.lastrowid
+
+    # CUSTOMER MESSAGE
+
+    bot.send_message(
+        user_id,
+        f"🧾 Պատվեր #{order_id}\n\n"
+        f"🛍 {product['name']}\n"
+        f"🏙 Քաղաք՝ {city}\n"
+        f"💵 Գին՝ ${product['price']:.2f}\n\n"
+        "Պատվերը գրանցված է։\n"
+        "Վճարումը և առաքումը կհամաձայնեցվեն օպերատորի հետ։"
+    )
+
+    # ADMIN MESSAGE
+
+    if ADMIN_ID:
+        bot.send_message(
+            ADMIN_ID,
+            f"🛒 ՆՈՐ ՊԱՏՎԵՐ #{order_id}\n\n"
+            f"👤 Օգտատեր՝ {user_id}\n"
+            f"📱 Username՝ @{username}\n"
+            f"🛍 Ապրանք՝ {product['name']}\n"
+            f"🏙 Քաղաք՝ {city}\n"
+            f"💵 Գին՝ ${product['price']:.2f}\n"
+            f"📌 Կարգավիճակ՝ Նոր պատվեր"
+        )
+
+    user_data.pop(user_id, None)
+
+    bot.answer_callback_query(call.id, "Պատվերը գրանցված է։")
+
+# =========================
+# ADMIN ORDERS
+# =========================
+
+@bot.message_handler(commands=["orders"])
+def admin_orders(message):
+    if message.from_user.id != ADMIN_ID:
+        return
+
+    with sqlite3.connect(DB_PATH) as db:
+        rows = db.execute("""
+            SELECT id, product, price, city, status
+            FROM orders
             ORDER BY id DESC
-            LIMIT 20
+            LIMIT 10
         """).fetchall()
 
     if not rows:
-        bot.reply_to(message, "Սպասող դիմումներ չկան։")
+        bot.reply_to(message, "Պատվերներ դեռ չկան։")
         return
 
-    text = "📋 Սպասող դիմումներ\n\n"
+    result = "📋 ՎԵՐՋԻՆ 10 ՊԱՏՎԵՐՆԵՐԸ\n\n"
 
-    for row in rows:
-        text += (
-            f"#{row['id']} | "
-            f"User: {row['user_id']} | "
-            f"${row['amount']:.2f}\n"
+    for order in rows:
+        result += (
+            f"🧾 #{order[0]}\n"
+            f"🛍 {order[1]}\n"
+            f"💵 ${order[2]:.2f}\n"
+            f"🏙 {order[3]}\n"
+            f"📌 {order[4]}\n\n"
         )
 
-    bot.reply_to(message, text)
+    bot.send_message(message.chat.id, result)
 
-
-# ================= RENDER SERVER =================
+# =========================
+# HEALTH CHECK FOR RENDER
+# =========================
 
 class HealthHandler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -468,23 +288,22 @@ class HealthHandler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-
 def run_server():
-    server = HTTPServer(("0.0.0.0", PORT), HealthHandler)
+    port = int(os.getenv("PORT", "10000"))
+    server = HTTPServer(("0.0.0.0", port), HealthHandler)
     server.serve_forever()
 
-
-# ================= RUN =================
+# =========================
+# RUN
+# =========================
 
 if __name__ == "__main__":
-    init_db()
-
     threading.Thread(
         target=run_server,
         daemon=True
     ).start()
 
-    logging.info("Telegram bot started")
+    logging.info("Bot started")
 
     bot.infinity_polling(
         skip_pending=True,
