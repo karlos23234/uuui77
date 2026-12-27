@@ -237,6 +237,39 @@ def select_city(call):
             f"📌 Կարգավիճակ՝ Նոր պատվեր"
         )
 
+def payment_message(order_id, balance, amount_dash, address):
+    return (
+        f"🧾 Դիմում համալրման համար #{order_id}\n"
+        f"Համալրման եղանակը: DASH\n"
+        f"Բալանսի վրա: {balance:.2f} $\n\n"
+        f"👇 👇 👇\n"
+        f"**Վճարման ենթակա գումարը:** "
+        f"`{amount_dash:.3f}` **DASH**\n\n"
+        f"**Վճարման ռեկվիզիտներ:**\n"
+        f"`{address}`\n"
+        f"☝️ ☝️ ☝️\n\n"
+        f"⏳ Ձեր վճարման հայտը գրանցված է։\n"
+        f"Վճարումը սպասում է ստուգման։\n\n"
+        f"**Ваш платёж ожидает проверки!**\n"
+        f"После проверки оператором статус будет обновлён.\n\n"
+        f"*Վճարման հաստատումից հետո "
+        f"կթարմացվի ձեր հաշվի կարգավիճակը։*"
+    )
+
+# Օրինակ
+message = payment_message(
+    order_id=11180650,
+    balance=18.00,
+    amount_dash=0.602,
+    address="Վճարման հասցեն"
+)
+
+bot.send_message(
+    user_id,
+    message,
+    parse_mode="Markdown"
+)
+
     user_data.pop(user_id, None)
 
     bot.answer_callback_query(call.id, "Պատվերը գրանցված է։")
