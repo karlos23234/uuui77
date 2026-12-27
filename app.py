@@ -27,14 +27,17 @@ logging.basicConfig(level=logging.INFO)
 # =========================
 
 PRODUCTS = {
+    "tea100": {
+        "name": "Սև թեյ 100 գ ☕",
+        "price": 5.00
     },
     "tea250": {
-        "name": "lemon haze 🍋",
-        "price": 18.00
+        "name": "Կանաչ թեյ 250 գ 🍵",
+        "price": 12.00
     },
     "tea500": {
-        "name": "lemon haze 🍋",
-        "price": 28.00
+        "name": "Բուսական թեյ 500 գ 🌿",
+        "price": 18.00
     }
 }
 
