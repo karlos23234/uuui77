@@ -516,57 +516,28 @@ def size(call):
 # CREATE DEMO DEPOSIT
 # ==================================================
 
-def create_deposit(chat_id, user_id, order_id, amount_usd):
+def get_deposit_message(request_id, balance, dash_amount, address):
 
-    price = get_dash_price()
-
-    if price is None:
-        bot.send_message(
-            chat_id,
-            "⚠️ DASH-ի գինը հասանելի չէ։ "
-            "Խնդրում ենք փորձել ավելի ուշ։"
-        )
-        return
-
-    amount_dash = amount_usd / price
-
-    with connect() as con:
-        cur = con.execute("""
-        INSERT INTO deposits
-        (user_id,order_id,amount_usd,amount_dash,status,created)
-        VALUES (?,?,?,?,?,?)
-        """, (
-            user_id,
-            order_id,
-            amount_usd,
-            amount_dash,
-            "pending",
-            datetime.now().isoformat()
-        ))
-
-        deposit_id = cur.lastrowid
-
-    text = (
-        f"🧾 <b>ՊԱՏՎԵՐ #{order_id}</b>\n\n"
-        f"🍋 Ապրանք՝ {setting('product')}\n"
-        f"📦 Գումար՝ ${amount_usd:.2f}\n\n"
-        f"💳 <b>ԴԻՄՈՒՄ ՀԱՄԱԼՐՄԱՆ ՀԱՄԱՐ "
-        f"#{deposit_id}</b>\n\n"
-        "💎 Համալրման եղանակը՝ <b>DASH (DEMO)</b>\n"
-        f"💵 Պատվերի արժեքը՝ ${amount_usd:.2f}\n"
-        f"💎 Հաշվարկային գումարը՝ {amount_dash:.6f} DASH\n\n"
-        "⏳ Սպասում է փորձնական հաստատման։\n\n"
-        "ℹ️ <b>Տեղեկատվություն</b>\n\n"
-        "⚠️ Սա փորձնական վճարում է։\n"
-        "Իրական փոխանցում չի կատարվում։\n"
-        "Բալանսը կփոխվի միայն փորձնական հաստատման դեպքում։\n\n"
-        "❓ Ցանկանո՞ւմ եք շարունակել։"
-    )
-
-    bot.send_message(
-        chat_id,
-        text,
-        reply_markup=payment_keyboard(deposit_id)
+    return (
+        f"Դիմում համալրման համար **#{request_id}**\n"
+        f"Համալրման եղանակը: **DASH**\n"
+        f"Բալանսի վրա: *{balance} $*\n\n"
+        f"👇 👇 👇\n"
+        f"**Վճարման ենթակա գումարը:** `{dash_amount}` **DASH**\n\n"
+        f"**Վճարման Րեկվիզիտներ:**\n"
+        f"`{address}`\n"
+        f"☝️ ☝️ ☝️\n\n\n"
+        f"ℹ️ **Տեղեկատվություն**\n\n"
+        f"✅ Նշված հասցեին ուղարկեք միայն **DASH**\n"
+        f"✅ Կարող եք ուղարկել ցանկացած գումար՝ մնացորդը կվերահաշվարկվի ավտոմատ կերպով\n"
+        f"✅ Վճարվում է 1 առցանց հաստատումից հետո\n\n"
+        f"Для вас сгенерирован уникальный адрес для пополнения.\n"
+        f"Отправьте **DASH** на указанный адрес.\n\n"
+        f"Вы можете отправить любую сумму — баланс будет пересчитан автоматически.\n"
+        f"Рекомендуем отправить чуть больше указанной суммы, "
+        f"чтобы начисленного баланса точно хватило на покупку.\n\n"
+        f"*После 1 подтверждения в сети средства будут зачислены автоматически.*\n\n"
+        f"**Իսկապե՞ս ուզում եք չեղարկել ձեր հարցումը:**"
     )
 
 
