@@ -105,7 +105,7 @@ def start(message):
     )
 
 # =========================
-# PRODUCTS
+# PRODUCTS MENU
 # =========================
 
 @bot.callback_query_handler(func=lambda c: c.data == "products")
@@ -152,7 +152,7 @@ def select_product(call):
     for group, cities in CITIES.items():
         keyboard.add(
             InlineKeyboardButton(
-                f"🔔 {group}",
+                f"📍 {group}",
                 callback_data="ignore"
             )
         )
@@ -175,6 +175,14 @@ def select_product(call):
     bot.answer_callback_query(call.id)
 
 # =========================
+# UNUSED BUTTON
+# =========================
+
+@bot.callback_query_handler(func=lambda c: c.data == "ignore")
+def ignore_button(call):
+    bot.answer_callback_query(call.id)
+
+# =========================
 # CITY SELECTION
 # =========================
 
@@ -192,8 +200,18 @@ def select_city(call):
         return
 
     city = call.data.replace("city_", "")
-    data = user_data[user_id]
 
+    allowed_cities = [
+        city_name
+        for cities in CITIES.values()
+        for city_name in cities
+    ]
+
+    if city not in allowed_cities:
+        bot.answer_callback_query(call.id, "Քաղաքը գտնված չէ։")
+        return
+
+    data = user_data[user_id]
     key = data["product"]
     product = PRODUCTS[key]
 
@@ -219,63 +237,36 @@ def select_city(call):
     bot.send_message(
         user_id,
         f"🧾 Պատվեր #{order_id}\n\n"
-        f"🛍 {product['name']}\n"
+        f"🛍 Ապրանք՝ {product['name']}\n"
         f"🏙 Քաղաք՝ {city}\n"
-        f"💵 Գին՝ ${product['price']:.2f}\n\n"
-        "Պատվերը գրանցված է։\n"
+        f"💵 Արժեքը՝ ${product['price']:.2f}\n\n"
+        "✅ Պատվերը գրանցված է։\n"
         "Վճարումը և առաքումը կհամաձայնեցվեն օպերատորի հետ։"
     )
 
     # ADMIN MESSAGE
 
     if ADMIN_ID:
-        bot.send_message(
-            ADMIN_ID,
-            f"🛒 ՆՈՐ ՊԱՏՎԵՐ #{order_id}\n\n"
-            f"👤 Օգտատեր՝ {user_id}\n"
-            f"📱 Username՝ @{username}\n"
-            f"🛍 Ապրանք՝ {product['name']}\n"
-            f"🏙 Քաղաք՝ {city}\n"
-            f"💵 Գին՝ ${product['price']:.2f}\n"
-            f"📌 Կարգավիճակ՝ Նոր պատվեր"
-        )
-
-def payment_message(order_id, balance, amount_dash, address):
-    return (
-        f"🧾 Դիմում համալրման համար #{order_id}\n"
-        f"Համալրման եղանակը: DASH\n"
-        f"Բալանսի վրա: {balance:.2f} $\n\n"
-        f"👇 👇 👇\n"
-        f"**Վճարման ենթակա գումարը:** "
-        f"`{amount_dash:.3f}` **DASH**\n\n"
-        f"**Վճարման ռեկվիզիտներ:**\n"
-        f"`{address}`\n"
-        f"☝️ ☝️ ☝️\n\n"
-        f"⏳ Ձեր վճարման հայտը գրանցված է։\n"
-        f"Վճարումը սպասում է ստուգման։\n\n"
-        f"**Ваш платёж ожидает проверки!**\n"
-        f"После проверки оператором статус будет обновлён.\n\n"
-        f"*Վճարման հաստատումից հետո "
-        f"կթարմացվի ձեր հաշվի կարգավիճակը։*"
-    )
-
-# Օրինակ
-message = payment_message(
-    order_id=11180650,
-    balance=18.00,
-    amount_dash=0.602,
-    address="Վճարման հասցեն"
-)
-
-bot.send_message(
-    user_id,
-    message,
-    parse_mode="Markdown"
-)
+        try:
+            bot.send_message(
+                ADMIN_ID,
+                f"🛒 ՆՈՐ ՊԱՏՎԵՐ #{order_id}\n\n"
+                f"👤 Օգտատեր՝ {user_id}\n"
+                f"📱 Username՝ @{username}\n"
+                f"🛍 Ապրանք՝ {product['name']}\n"
+                f"🏙 Քաղաք՝ {city}\n"
+                f"💵 Գին՝ ${product['price']:.2f}\n"
+                f"📌 Կարգավիճակ՝ Նոր պատվեր"
+            )
+        except Exception:
+            logging.exception("Ադմինին հաղորդագրություն ուղարկելու սխալ")
 
     user_data.pop(user_id, None)
 
-    bot.answer_callback_query(call.id, "Պատվերը գրանցված է։")
+    bot.answer_callback_query(
+        call.id,
+        "Պատվերը գրանցված է։"
+    )
 
 # =========================
 # ADMIN ORDERS
@@ -284,6 +275,7 @@ bot.send_message(
 @bot.message_handler(commands=["orders"])
 def admin_orders(message):
     if message.from_user.id != ADMIN_ID:
+        bot.reply_to(message, "⛔ Դուք չունեք թույլտվություն։")
         return
 
     with sqlite3.connect(DB_PATH) as db:
@@ -316,6 +308,7 @@ def admin_orders(message):
 # =========================
 
 class HealthHandler(BaseHTTPRequestHandler):
+
     def do_GET(self):
         self.send_response(200)
         self.end_headers()
@@ -324,9 +317,15 @@ class HealthHandler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+
 def run_server():
     port = int(os.getenv("PORT", "10000"))
-    server = HTTPServer(("0.0.0.0", port), HealthHandler)
+
+    server = HTTPServer(
+        ("0.0.0.0", port),
+        HealthHandler
+    )
+
     server.serve_forever()
 
 # =========================
@@ -334,6 +333,7 @@ def run_server():
 # =========================
 
 if __name__ == "__main__":
+
     threading.Thread(
         target=run_server,
         daemon=True
@@ -346,3 +346,4 @@ if __name__ == "__main__":
         timeout=30,
         long_polling_timeout=30
     )
+
