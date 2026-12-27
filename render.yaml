@@ -1,16 +1,17 @@
 services:
-  - type: web
-    name: dash-bot
-    env: python
-    region: frankfurt
-    plan: free
-    buildCommand: "pip install -r requirements.txt"
-    startCommand: "gunicorn app:app"
+  - type: worker
+    name: dash-shop-bot
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
     envVars:
       - key: BOT_TOKEN
-        value: "8452512822:AAHzuTQLtNVIu3K-WdHUWFDohg72z4YT0v8"
         sync: false
-      - key: WEBHOOK_URL
-        value: "https://uuui77-1-t71s.onrender.com/8452512822:AAHzuTQLtNVIu3K-WdHUWFDohg72z4YT0v8"
+      - key: ADMIN_IDS
         sync: false
-
+      - key: DB_PATH
+        value: /var/data/bot.db
+    disk:
+      name: bot-data
+      mountPath: /var/data
+      sizeGB: 1
