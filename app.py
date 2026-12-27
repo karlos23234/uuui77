@@ -502,3 +502,34 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+    # ---------- RENDER HEALTH CHECK ----------
+
+async def health_check(request):
+    return web.json_response({
+        "status": "online",
+        "bot": "running"
+    })
+
+
+async def start_health_server():
+    app = web.Application()
+
+    app.router.add_get("/", health_check)
+    app.router.add_get("/health", health_check)
+
+    runner = web.AppRunner(app)
+    await runner.setup()
+
+    port = int(os.getenv("PORT", "10000"))
+
+    site = web.TCPSite(
+        runner,
+        "0.0.0.0",
+        port
+    )
+
+    await site.start()
+
+    logging.info("Health server started on port %s", port)
+
+    return runner
