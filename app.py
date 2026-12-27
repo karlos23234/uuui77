@@ -1,6 +1,8 @@
-import os, textwrap, zipfile
+import os
 
-base = "/mnt/data/dash_demo"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+base = os.path.join(BASE_DIR, "data")
+
 os.makedirs(base, exist_ok=True)
 
 files = {}
